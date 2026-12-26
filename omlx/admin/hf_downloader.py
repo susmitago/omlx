@@ -46,6 +46,10 @@ from huggingface_hub.utils import tqdm as _hf_tqdm
 from huggingface_hub.utils._xet import abort_xet_session
 
 from .. import gguf
+from ..model_discovery import (
+    CONSOLIDATED_WEIGHTS,
+    has_duplicate_consolidated_weights,
+)
 from ..oqh import format as oqh_format
 
 logger = logging.getLogger(__name__)
@@ -684,6 +688,13 @@ _FORMAT_FILTERS = {"mlx": "mlx", "gguf": "gguf", "oqh": oqh_format.TRELLIS_HUB_T
 # PyTorch copies a whole-repo download skips when safetensors exist.
 _SAFETENSORS_REPO_IGNORE = ["*.bin", "original/**", "consolidated.*.pth"]
 
+
+def _safetensors_repo_ignore(names) -> list[str]:
+    """Patterns a whole-repo download of a safetensors repo skips."""
+    if has_duplicate_consolidated_weights(names):
+        return [*_SAFETENSORS_REPO_IGNORE, CONSOLIDATED_WEIGHTS]
+    return _SAFETENSORS_REPO_IGNORE
+
 # Files a safetensors checkpoint loads without: docs, media, other formats.
 _OPTIONAL_SUFFIXES = (
     ".md", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".pdf",
@@ -921,7 +932,7 @@ def _describe_repo_files(
         {
             name
             for name in filter_repo_objects(
-                names, ignore_patterns=_SAFETENSORS_REPO_IGNORE
+                names, ignore_patterns=_safetensors_repo_ignore(names)
             )
             if not other_precision(name)
         }
@@ -1706,7 +1717,11 @@ class HFDownloader(_QueuePersistenceMixin):
             row["size"]
             for row in filter_repo_objects(
                 files,
-                ignore_patterns=_SAFETENSORS_REPO_IGNORE if st_params else None,
+                ignore_patterns=(
+                    _safetensors_repo_ignore(row["name"] for row in files)
+                    if st_params
+                    else None
+                ),
                 key=lambda row: row["name"],
             )
             if not row["local"]
@@ -2137,7 +2152,9 @@ class HFDownloader(_QueuePersistenceMixin):
                     if unsupported:
                         raise _UnsupportedRepoError(unsupported)
                     if st_params and allow_patterns is None:
-                        ignore_patterns = _SAFETENSORS_REPO_IGNORE
+                        ignore_patterns = _safetensors_repo_ignore(
+                            _sibling_sizes(siblings)
+                        )
                     # Blob sizes of every file the snapshot fetches.
                     snapshot_bytes = _sum_snapshot_bytes(
                         getattr(model_info, "siblings", None),

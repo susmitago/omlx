@@ -20,6 +20,7 @@ import json
 import logging
 import re
 import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -1199,6 +1200,24 @@ def detect_reasoning_effort(
     return [level for level in REASONING_EFFORT_LEVELS if level in named]
 
 
+CONSOLIDATED_WEIGHTS = "consolidated.safetensors"
+_HF_WEIGHTS_RE = re.compile(r"model(-\d+-of-\d+)?\.safetensors")
+
+
+def has_duplicate_consolidated_weights(names: Iterable[str]) -> bool:
+    """True when a repo's ``consolidated.safetensors`` repeats its other weights.
+
+    Official Mistral repos ship the checkpoint twice: once in this file and once
+    as the ``model*.safetensors`` that the loaders read. The sharded
+    ``consolidated-*.safetensors`` of Mistral Large 5 are read directly and do
+    not count.
+    """
+    names = set(names)
+    return CONSOLIDATED_WEIGHTS in names and any(
+        _HF_WEIGHTS_RE.fullmatch(name) for name in names
+    )
+
+
 def estimate_model_size(model_path: Path) -> int:
     """
     Estimate model memory usage from safetensors/bin file sizes.
@@ -1215,7 +1234,12 @@ def estimate_model_size(model_path: Path) -> int:
 
     # Primary: safetensors files
     safetensors_files = list(model_path.glob("*.safetensors"))
+    skip_consolidated = has_duplicate_consolidated_weights(
+        f.name for f in safetensors_files
+    )
     for f in safetensors_files:
+        if skip_consolidated and f.name == CONSOLIDATED_WEIGHTS:
+            continue
         total_size += f.stat().st_size
 
     # Fallback: .bin files (older PyTorch format)

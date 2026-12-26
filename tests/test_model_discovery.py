@@ -1010,6 +1010,21 @@ class TestEstimateModelSize:
         size = estimate_model_size(tmp_path)
         assert size == int(5000 * 1.05)
 
+    def test_consolidated_copy_is_not_counted_twice(self, tmp_path):
+        """Mistral repos ship the same weights in two layouts."""
+        (tmp_path / "consolidated.safetensors").write_bytes(b"0" * 3000)
+        assert estimate_model_size(tmp_path) == int(3000 * 1.05)
+
+        (tmp_path / "model-00001-of-00002.safetensors").write_bytes(b"0" * 1000)
+        (tmp_path / "model-00002-of-00002.safetensors").write_bytes(b"0" * 2000)
+        assert estimate_model_size(tmp_path) == int(3000 * 1.05)
+
+    def test_consolidated_shards_are_counted(self, tmp_path):
+        """Mistral Large 5 loads its consolidated shards directly."""
+        (tmp_path / "consolidated-00001-of-00002.safetensors").write_bytes(b"0" * 1000)
+        (tmp_path / "consolidated-00002-of-00002.safetensors").write_bytes(b"0" * 2000)
+        assert estimate_model_size(tmp_path) == int(3000 * 1.05)
+
     def test_estimate_from_bin_files(self, tmp_path):
         """Test size estimation from .bin files when no safetensors."""
         # Create dummy bin files

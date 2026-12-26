@@ -5575,3 +5575,22 @@ class TestFileSelection:
         assert row["gguf_model_id"] == "Qwen3.8-Flash-Next-UD-Q4_K_XL-Q4-PLE8"
         row = DownloadTask(task_id="t", repo_id="o/m", files=["Q-Q8_0.gguf"]).to_dict()
         assert row["gguf_model_id"] == "Q-Q8_0"
+
+
+@pytest.mark.parametrize(
+    ("names", "skipped"),
+    [
+        (["consolidated.safetensors", "model.safetensors"], True),
+        (["consolidated.safetensors", "model-00001-of-00002.safetensors"], True),
+        (["consolidated.safetensors", "params.json"], False),
+        (["consolidated.safetensors", "vae/model.safetensors"], False),
+        (["consolidated-00001-of-00002.safetensors", "model.safetensors"], False),
+    ],
+)
+def test_whole_repo_download_skips_a_consolidated_copy(names, skipped):
+    kept = set(
+        hf_downloader_mod.filter_repo_objects(
+            names, ignore_patterns=hf_downloader_mod._safetensors_repo_ignore(names)
+        )
+    )
+    assert set(names) - kept == ({"consolidated.safetensors"} if skipped else set())
